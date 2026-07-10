@@ -23,10 +23,13 @@ import { useUserStore } from '@/store/user';
  *   `agents.agencyConfig` (there's only ever one owner, so there's nothing to
  *   isolate).
  * - **Workspace agent** — writes go into
- *   `users.preference.agentDeviceOverrides[agentId]` so each member's Cloud
- *   Sandbox / workspace-device / this-machine choice stays independent. The
- *   shared `agents.agencyConfig` is left as-is, becoming the group-wide
- *   fallback for members who haven't chosen anything yet.
+ *   `workspace_user_settings.preference.agentDeviceOverrides[agentId]`
+ *   (per-user per-workspace) so each member's Cloud Sandbox / workspace-device
+ *   / this-machine choice stays independent. The shared `agents.agencyConfig`
+ *   is left as-is, becoming the group-wide fallback for members who haven't
+ *   chosen anything yet. Reads / writes are cached through the
+ *   `workspaceUserSettings` slice of the user store, keyed on the active
+ *   workspaceId.
  *
  * `local` is stored verbatim (`{ executionTarget: 'local', boundDeviceId: <me> }`)
  * so both desktop dispatch (in-process IPC — the fast path) and web dispatch
@@ -41,8 +44,11 @@ export const useSelectExecutionTarget = (agentId: string) => {
   const isWorkspaceAgent = useAgentStore((s) => Boolean(s.agentMap[agentId]?.workspaceId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
 
-  const updatePreference = useUserStore((s) => s.updatePreference);
-  const agentDeviceOverrides = useUserStore((s) => s.preference.agentDeviceOverrides);
+  const updateWorkspaceUserPreference = useUserStore((s) => s.updateWorkspaceUserPreference);
+  // Latest known bucket so the write below can splice a single agentId leaf
+  // without stomping any of the caller's other agent overrides in this
+  // workspace. Optimistic merge inside the action keeps this in sync.
+  const workspaceUserPreference = useUserStore((s) => s.workspaceUserPreference);
 
   // The current machine's own gateway deviceId (desktop only); used to pin a
   // `local` selection to this device.
@@ -83,13 +89,13 @@ export const useSelectExecutionTarget = (agentId: string) => {
       //    server-side dispatch path Just Works — no need to pre-coerce here.
       if (isWorkspaceAgent) {
         const nextOverrides = {
-          ...agentDeviceOverrides,
+          ...workspaceUserPreference.agentDeviceOverrides,
           [agentId]: {
             executionTarget: target,
             ...(nextBoundDeviceId ? { boundDeviceId: nextBoundDeviceId } : {}),
           },
         };
-        await updatePreference({ agentDeviceOverrides: nextOverrides });
+        await updateWorkspaceUserPreference({ agentDeviceOverrides: nextOverrides });
         return;
       }
 
@@ -104,12 +110,12 @@ export const useSelectExecutionTarget = (agentId: string) => {
     [
       agentId,
       agencyConfig,
-      agentDeviceOverrides,
       currentDeviceId,
       isHetero,
       isWorkspaceAgent,
       updateAgentConfigById,
-      updatePreference,
+      updateWorkspaceUserPreference,
+      workspaceUserPreference,
     ],
   );
 };

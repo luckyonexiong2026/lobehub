@@ -84,6 +84,7 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
+import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
 import { toolsEnv } from '@/envs/tools';
 import {
   type ExecutionPlan,
@@ -1090,18 +1091,26 @@ export class AiAgentService {
     // agencyConfig so THIS user's Cloud Sandbox / workspace-device / local pick
     // drives dispatch instead of whichever choice landed on the shared row.
     // Only applied for workspace agents — personal agents already have a single
-    // owner whose choice IS the shared config. `resolveAgencyConfig` is a no-op
-    // when no override exists, so a first-open (or a member who hasn't touched
-    // the switcher) transparently sees the shared default.
+    // owner whose choice IS the shared config. The override lives in the
+    // dedicated `workspace_user_settings` table (per-(workspace, user)) so it
+    // stays orthogonal to member-list queries and cascades on either identity
+    // delete. `resolveAgencyConfig` is a no-op when no override exists, so a
+    // first-open (or a member who hasn't touched the switcher) transparently
+    // sees the shared default.
     if (this.workspaceId) {
       try {
-        const preference = await new UserModel(this.db, this.userId).getUserPreference();
-        const override = preference?.agentDeviceOverrides?.[resolvedAgentId];
+        const workspaceUserSettings = new WorkspaceUserSettingsModel(
+          this.db,
+          this.userId,
+          this.workspaceId,
+        );
+        const preference = await workspaceUserSettings.getPreference();
+        const override = preference.agentDeviceOverrides?.[resolvedAgentId];
         agentConfig.agencyConfig = resolveAgencyConfig(agentConfig.agencyConfig, override);
       } catch (error) {
         // Losing the override is non-fatal: dispatch falls back to the shared
         // agencyConfig, which is exactly the pre-LOBE-11689 behaviour.
-        log('execAgent: failed to load caller preference override: %O', error);
+        log('execAgent: failed to load caller workspace_user_settings override: %O', error);
       }
     }
 

@@ -33,7 +33,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
-import { preferenceSelectors } from '@/store/user/selectors';
+import { workspaceUserSettingsSelectors } from '@/store/user/selectors';
 
 const styles = createStaticStyles(({ css }) => ({
   button: css`
@@ -351,10 +351,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
 
   // The current caller's per-agent override (LOBE-11689). Only ever non-empty
   // for workspace agents in practice — personal agents already have a single
-  // owner whose choice is the shared config. Merged over the shared config
-  // below so the picker reflects what this user's dispatch will actually use,
-  // not whichever choice landed on the workspace-shared row.
-  const override = useUserStore(preferenceSelectors.agentDeviceOverrideById(agentId));
+  // owner whose choice is the shared config. Comes from the
+  // `workspaceUserSettings` slice (backed by `workspace_user_settings.preference`),
+  // which the picker eagerly fetches on mount so what the picker shows and
+  // what dispatch will actually do always agree. Merged over the shared config
+  // via `resolveAgencyConfig`.
+  useUserStore((s) => s.useFetchWorkspaceUserPreference)();
+  const override = useUserStore(workspaceUserSettingsSelectors.agentDeviceOverrideById(agentId));
   const agencyConfig = resolveAgencyConfig(sharedAgencyConfig, override);
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;

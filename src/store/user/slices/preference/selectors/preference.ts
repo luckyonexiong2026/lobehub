@@ -1,7 +1,6 @@
 import { DEFAULT_PREFERENCE } from '@lobechat/const';
 
 import { type UserStore } from '@/store/user';
-import type { AgentDeviceOverride } from '@/types/user';
 
 const useCmdEnterToSend = (s: UserStore): boolean => s.preference.useCmdEnterToSend || false;
 const defaultOpenInApp = (s: UserStore): string | undefined => s.preference.defaultOpenInApp;
@@ -23,20 +22,7 @@ const shouldTriggerFileInKnowledgeBaseTip = (s: UserStore) =>
 
 const isPreferenceInit = (s: UserStore) => s.isUserStateInit;
 
-/**
- * The current user's per-agent device override for a specific agent, or
- * `undefined` when they haven't chosen anything for it yet. Merged over the
- * shared `agents.agencyConfig` by {@link resolveAgencyConfig} at read time —
- * this is the entry point for workspace-mode "each member picks their own
- * device" (LOBE-11689). Personal agents effectively never have an entry here.
- */
-const agentDeviceOverrideById =
-  (agentId: string) =>
-  (s: UserStore): AgentDeviceOverride | undefined =>
-    s.preference.agentDeviceOverrides?.[agentId];
-
 export const preferenceSelectors = {
-  agentDeviceOverrideById,
   defaultOpenInApp,
   hideSettingsMoveGuide,
   hideSyncAlert,

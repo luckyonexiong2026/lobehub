@@ -22,12 +22,10 @@ const testState = vi.hoisted(() => ({
   getDeviceInfo: vi.fn(),
   isDesktop: false,
   user: {
-    preference: {
-      agentDeviceOverrides: undefined as
-        | Record<string, { boundDeviceId?: string; executionTarget?: string }>
-        | undefined,
+    updateWorkspaceUserPreference: vi.fn(),
+    workspaceUserPreference: {} as {
+      agentDeviceOverrides?: Record<string, { boundDeviceId?: string; executionTarget?: string }>;
     },
-    updatePreference: vi.fn(),
   },
 }));
 
@@ -72,8 +70,8 @@ describe('useSelectExecutionTarget', () => {
     testState.electron.gatewayDeviceInfo = undefined;
     testState.getDeviceInfo = vi.fn();
     testState.isDesktop = false;
-    testState.user.preference.agentDeviceOverrides = undefined;
-    testState.user.updatePreference = vi.fn();
+    testState.user.workspaceUserPreference = {};
+    testState.user.updateWorkspaceUserPreference = vi.fn();
   });
 
   describe('personal agent — writes to the shared agencyConfig', () => {
@@ -86,7 +84,7 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith('agent-id', {
         agencyConfig: { boundDeviceId: 'device-1', executionTarget: 'sandbox' },
       });
-      expect(testState.user.updatePreference).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
     });
 
     it('pins the given deviceId when switching to a specific device', async () => {
@@ -145,21 +143,21 @@ describe('useSelectExecutionTarget', () => {
       await result.current('local');
 
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
-      expect(testState.user.updatePreference).not.toHaveBeenCalled();
+      expect(testState.user.updateWorkspaceUserPreference).not.toHaveBeenCalled();
     });
   });
 
-  describe('workspace agent — writes to users.preference.agentDeviceOverrides (LOBE-11689)', () => {
+  describe('workspace agent — writes to workspace_user_settings.preference.agentDeviceOverrides (LOBE-11689)', () => {
     beforeEach(() => {
       testState.agent.agentMap = { 'agent-id': { workspaceId: 'ws-1' } };
     });
 
-    it('routes a workspace device pick into the caller preference, never the shared config', async () => {
+    it('routes a workspace device pick into the workspace-scoped caller preference, never the shared config', async () => {
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
       await result.current('device', 'ws-device-1');
 
-      expect(testState.user.updatePreference).toHaveBeenCalledWith({
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
         agentDeviceOverrides: {
           'agent-id': { boundDeviceId: 'ws-device-1', executionTarget: 'device' },
         },
@@ -167,14 +165,14 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it("accepts 'local' for a workspace agent and stores it in the caller preference", async () => {
+    it("accepts 'local' for a workspace agent and stores it in the workspace-scoped preference", async () => {
       testState.isDesktop = true;
       testState.electron.gatewayDeviceInfo = { deviceId: 'this-machine' };
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
       await result.current('local');
 
-      expect(testState.user.updatePreference).toHaveBeenCalledWith({
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
         agentDeviceOverrides: {
           'agent-id': { boundDeviceId: 'this-machine', executionTarget: 'local' },
         },
@@ -182,15 +180,17 @@ describe('useSelectExecutionTarget', () => {
       expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
 
-    it('preserves other agents overrides when writing this one', async () => {
-      testState.user.preference.agentDeviceOverrides = {
-        'other-agent': { boundDeviceId: 'other-device', executionTarget: 'device' },
+    it('preserves other agents overrides in the same workspace when writing this one', async () => {
+      testState.user.workspaceUserPreference = {
+        agentDeviceOverrides: {
+          'other-agent': { boundDeviceId: 'other-device', executionTarget: 'device' },
+        },
       };
       const { result } = renderHook(() => useSelectExecutionTarget('agent-id'));
 
       await result.current('sandbox');
 
-      expect(testState.user.updatePreference).toHaveBeenCalledWith({
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
         agentDeviceOverrides: {
           'other-agent': { boundDeviceId: 'other-device', executionTarget: 'device' },
           'agent-id': { executionTarget: 'sandbox' },
@@ -204,10 +204,8 @@ describe('useSelectExecutionTarget', () => {
 
       await result.current('sandbox');
 
-      expect(testState.user.updatePreference).toHaveBeenCalledWith({
-        agentDeviceOverrides: {
-          'agent-id': { executionTarget: 'sandbox' },
-        },
+      expect(testState.user.updateWorkspaceUserPreference).toHaveBeenCalledWith({
+        agentDeviceOverrides: { 'agent-id': { executionTarget: 'sandbox' } },
       });
     });
   });
