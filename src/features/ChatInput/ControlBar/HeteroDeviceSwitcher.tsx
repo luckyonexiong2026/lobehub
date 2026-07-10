@@ -4,6 +4,7 @@ import { SiApple, SiLinux } from '@icons-pack/react-simple-icons';
 import { isDesktop } from '@lobechat/const';
 import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import type { DeviceExecutionTarget } from '@lobechat/types';
+import { resolveAgencyConfig } from '@lobechat/types';
 import { Microsoft } from '@lobehub/icons';
 import { Flexbox, Icon, Popover, Tooltip } from '@lobehub/ui';
 import { createStaticStyles, cssVar, cx } from 'antd-style';
@@ -31,6 +32,8 @@ import { lambdaQuery } from '@/libs/trpc/client';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
+import { useUserStore } from '@/store/user';
+import { preferenceSelectors } from '@/store/user/selectors';
 
 const styles = createStaticStyles(({ css }) => ({
   button: css`
@@ -342,12 +345,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   const [open, setOpen] = useState(false);
   const navigate = useWorkspaceAwareNavigate();
 
-  const agencyConfig = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId));
-  // Workspace-scoped agent: every workspace member runs through one device pool,
-  // so personal devices (only reachable by their registering user) must be
-  // suppressed from the picker. The server enforces the same rule on writes.
+  const sharedAgencyConfig = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId));
   const agentWorkspaceId = useAgentStore((s) => s.agentMap[agentId]?.workspaceId);
   const isWorkspaceAgent = Boolean(agentWorkspaceId);
+
+  // The current caller's per-agent override (LOBE-11689). Only ever non-empty
+  // for workspace agents in practice — personal agents already have a single
+  // owner whose choice is the shared config. Merged over the shared config
+  // below so the picker reflects what this user's dispatch will actually use,
+  // not whichever choice landed on the workspace-shared row.
+  const override = useUserStore(preferenceSelectors.agentDeviceOverrideById(agentId));
+  const agencyConfig = resolveAgencyConfig(sharedAgencyConfig, override);
 
   const heteroType = agencyConfig?.heterogeneousProvider?.type;
   const boundDeviceId = agencyConfig?.boundDeviceId;
@@ -368,17 +376,20 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   useElectronStore((s) => s.useFetchGatewayDeviceInfo)();
   const gatewayDeviceInfo = useElectronStore((s) => s.gatewayDeviceInfo);
   const currentDeviceId = isDesktop ? gatewayDeviceInfo?.deviceId : undefined;
-  const currentHostname = isDesktop ? gatewayDeviceInfo?.hostname : undefined;
 
-  // Effective target: shared with server dispatch. In particular, a hetero
-  // desktop "local" selection that carries this desktop's boundDeviceId becomes
-  // a device target when the same agent is opened from web.
+  // Effective target: `resolveExecutionTarget` runs over the *merged*
+  // `agencyConfig` (shared + this user's LOBE-11689 override), so what the
+  // chip shows and what the server dispatches always agree.
+  //
+  // `workspaceScoped: false`: with per-user overrides, workspace agents can
+  // resolve `local` again — the pre-11689 coercion was only there because
+  // sharing the choice across members made a personal-scope `local` pick
+  // dangerous.
   const deviceRoutingAvailable = useIsGatewayModeEnabled(agentId);
   const executionTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,
     deviceRoutingAvailable,
     isHetero,
-    workspaceScoped: isWorkspaceAgent,
   });
 
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
@@ -390,44 +401,25 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
     [selectExecutionTarget],
   );
 
-  // Workspace devices use a workspace-scoped deviceId (sha256(machineUUID +
-  // "workspace:<workspaceId>" + salt)) that differs from this desktop's
-  // personal `currentDeviceId`. So a workspace device that IS this machine is
-  // detected by hostname instead — the deterministic identifier both sides
-  // report. Rare hostname collisions across members (`macbook-pro.local`) are
-  // acceptable: the picker still lets the user pick explicitly, and the
-  // auto-default guard below only fires when nothing has been chosen yet.
-  const currentWorkspaceDevice =
-    isWorkspaceAgent && currentHostname
-      ? (devices ?? []).find((d) => d.scope === 'workspace' && d.hostname === currentHostname)
-      : undefined;
-
-  // Auto-default a workspace agent to THIS desktop's workspace-enrolled device
-  // when nothing has been chosen yet. Without this, workspace agents fall back
-  // to `sandbox` on desktop even though the user's own machine is a valid
-  // workspace device — the complaint in LOBE-11647.
+  // Auto-default to THIS desktop's local execution on first open, for both
+  // personal and workspace agents (workspace behaviour used to be a hostname
+  // lookup against the workspace device pool — see LOBE-11647 — but with
+  // per-user overrides that lookup is unnecessary: `useSelectExecutionTarget`
+  // resolves `'local'` to this desktop's personal gateway `deviceId` and, for
+  // a workspace agent, persists it into `users.preference.agentDeviceOverrides`,
+  // so it never touches other members' choices).
   //
-  // Only fires when `agencyConfig.executionTarget` and `boundDeviceId` are both
-  // unset, so an explicit prior selection (by ANY workspace member) is never
-  // overwritten. A hostname-matched, online workspace device is required.
+  // Fires only when the effective (merged) target and bound device are both
+  // unset — an explicit prior selection, mine or (for personal) shared,
+  // is preserved.
   useEffect(() => {
-    if (!isWorkspaceAgent) return;
     if (!isDesktop) return;
     if (agencyConfig?.executionTarget !== undefined) return;
     if (agencyConfig?.boundDeviceId !== undefined) return;
-    if (!currentWorkspaceDevice?.online) return;
-    void selectExecutionTarget('device', currentWorkspaceDevice.deviceId);
-    // Intentionally exclude the full `agencyConfig` and `selectExecutionTarget`
-    // identity from the deps — react only to the concrete fields that gate the
-    // auto-default, not to unrelated agencyConfig field changes.
+    if (!currentDeviceId) return;
+    void selectExecutionTarget('local');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    isWorkspaceAgent,
-    agencyConfig?.executionTarget,
-    agencyConfig?.boundDeviceId,
-    currentWorkspaceDevice?.deviceId,
-    currentWorkspaceDevice?.online,
-  ]);
+  }, [agencyConfig?.executionTarget, agencyConfig?.boundDeviceId, currentDeviceId]);
 
   // Don't render for remote hetero agents — they use RemoteAgentConfigCard in profile.
   if (heteroType && isRemoteHeterogeneousType(heteroType)) return null;
@@ -435,12 +427,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   const boundDevice =
     executionTarget === 'device' ? devices?.find((d) => d.deviceId === boundDeviceId) : undefined;
 
-  // Workspace agents drop the personal section entirely — only workspace
-  // devices are reachable to every member, so no one should see (let alone
-  // pick) a teammate's personal machine.
-  const personalDevices = isWorkspaceAgent
-    ? []
-    : (devices ?? []).filter((d) => d.scope === 'personal');
+  // Personal devices in the picker are always the CALLER's own — the device
+  // list API scopes them per-user (`getScopedOnlineDevices`), so a workspace
+  // agent's picker doesn't leak teammates' personal machines. Showing my own
+  // personal device rows lets me pick "run on my Mac" as a per-user override
+  // (LOBE-11689); the choice lands in `users.preference` and never touches
+  // other members' dispatch.
+  const personalDevices = (devices ?? []).filter((d) => d.scope === 'personal');
   const workspaceDevices = (devices ?? []).filter((d) => d.scope === 'workspace');
   // Only split into Personal / Workspace sections once a workspace device exists;
   // otherwise (personal mode / OSS) the list stays flat, exactly as before.
@@ -496,8 +489,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   );
 
   const renderDeviceRow = (d: NonNullable<typeof devices>[number]) => {
-    const isCurrentMachine =
-      d.deviceId === currentDeviceId || d.deviceId === currentWorkspaceDevice?.deviceId;
+    const isCurrentMachine = d.deviceId === currentDeviceId;
     return (
       <OptionRow
         active={isActive('device', d.deviceId)}
@@ -567,10 +559,12 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
           onClick={() => void handleSelect('auto')}
         />
       )}
-      {/* `local` pins this machine's PERSONAL deviceId, which a workspace agent
-          can never bind (the server only accepts workspace-enrolled device ids),
-          so hide it there — same policy as hiding personal devices above. */}
-      {isDesktop && !isWorkspaceAgent ? (
+      {/* `local` pins this desktop's personal `deviceId`. Available in both
+          personal and workspace modes now (LOBE-11689): a workspace-agent
+          `local` pick lands in `users.preference.agentDeviceOverrides` — my
+          per-user override — so it never binds the workspace-shared
+          `agencyConfig` or coerces any other member's dispatch. */}
+      {isDesktop ? (
         <OptionRow
           active={isActive('local')}
           desc={t('heteroAgent.executionTarget.localDesc')}

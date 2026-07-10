@@ -2503,7 +2503,7 @@
   "workspaceSetting.devices.readonlyHint": "只有註冊此裝置的成員或工作區擁有者可以重新命名或移除它。",
   "workspaceSetting.devices.unknownEnroller": "未知成員",
   "workspaceSetting.group.admin": "管理",
-  "workspaceSetting.group.agent": "代理",
+  "workspaceSetting.group.agent": "智能體",
   "workspaceSetting.group.general": "一般",
   "workspaceSetting.storage.comingSoon": "工作空間範圍的數據導入與導出即將推出。",
   "workspaceSetting.storage.danger.reset.desc": "將所有工作空間設定恢復為預設值。工作空間數據不會被刪除。",

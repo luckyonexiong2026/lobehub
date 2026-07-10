@@ -2504,7 +2504,7 @@
   "workspaceSetting.devices.readonlyHint": "仅注册该设备的成员或工作区所有者可以重命名或移除。",
   "workspaceSetting.devices.unknownEnroller": "未知成员",
   "workspaceSetting.group.admin": "管理",
-  "workspaceSetting.group.agent": "代理",
+  "workspaceSetting.group.agent": "智能体",
   "workspaceSetting.group.general": "通用",
   "workspaceSetting.storage.comingSoon": "工作区范围的数据导入和导出即将推出。",
   "workspaceSetting.storage.danger.reset.desc": "将所有工作区设置恢复为默认值。工作区数据不会被删除。",
