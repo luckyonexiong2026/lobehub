@@ -1,7 +1,7 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import type { DeviceScope } from '@lobechat/types';
+import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
 import { ActionIcon, Button, Checkbox, Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
 import { confirmModal } from '@lobehub/ui/base-ui';
 import { createStaticStyles, cssVar } from 'antd-style';
@@ -10,6 +10,7 @@ import {
   FolderCogIcon,
   type LucideIcon,
   MonitorDownIcon,
+  MonitorUpIcon,
   RefreshCwIcon,
   ServerIcon,
   TerminalIcon,
@@ -274,18 +275,25 @@ const ListSkeleton = memo(() => (
 ));
 
 interface DeviceManagerProps {
-  /** Open the enrollment wizard (the modal is owned by the route, by the header button). */
+  /** Open the enrollment wizard (the modal is owned by the route). */
   onConnect: (tab?: 'cli' | 'desktop') => void;
   /** Which device pool this surface manages. */
   scope: DeviceScope;
+  /**
+   * Workspace scope only: narrow the list to one visibility tab — 'public'
+   * (shared pool) or 'private' (the caller's own private enrollments). Omitted
+   * → no visibility filtering (personal page).
+   */
+  visibility?: DeviceVisibility;
 }
 
 /**
  * Master-detail device manager shared by the personal (`/settings/devices`) and
  * workspace (`/:slug/settings/devices`) pages — list + detail panel + onboarding
- * empty state, filtered to the given `scope`.
+ * empty state, filtered to the given `scope` (and, for workspace, the active
+ * visibility tab).
  */
-const DeviceManager = memo<DeviceManagerProps>(({ onConnect, scope }) => {
+const DeviceManager = memo<DeviceManagerProps>(({ onConnect, scope, visibility }) => {
   const { t } = useTranslation('setting');
   const isWorkspace = scope === 'workspace';
 
@@ -302,8 +310,13 @@ const DeviceManager = memo<DeviceManagerProps>(({ onConnect, scope }) => {
     () => deviceService.listDevices(),
   );
   // `listDevices` is workspace-aware and returns both pools — keep each surface
-  // to its own scope.
-  const devices = (data ?? []).filter((d) => d.scope === scope);
+  // to its own scope (and visibility tab). Ghost rows (`visibility: null`,
+  // online but unregistered) belong to the shared pool: the server already
+  // strips other members' private devices, so an unclaimed live connection can
+  // only be a public-pool machine.
+  const devices = (data ?? []).filter(
+    (d) => d.scope === scope && (!visibility || (d.visibility ?? 'public') === visibility),
+  );
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -463,6 +476,13 @@ const DeviceManager = memo<DeviceManagerProps>(({ onConnect, scope }) => {
                   {t('devices.actions.removeSelected', { count: checkedCount })}
                 </Button>
               )}
+              <Button
+                icon={<Icon icon={MonitorUpIcon} />}
+                size={'small'}
+                onClick={() => onConnect()}
+              >
+                {t('devices.connectWizard.button')}
+              </Button>
               <ActionIcon
                 icon={RefreshCwIcon}
                 loading={isValidating}

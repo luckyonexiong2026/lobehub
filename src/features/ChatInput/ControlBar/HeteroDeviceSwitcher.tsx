@@ -430,22 +430,45 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
   const boundDevice =
     executionTarget === 'device' ? devices?.find((d) => d.deviceId === boundDeviceId) : undefined;
 
-  // Personal devices in the picker are always the CALLER's own — the device
-  // list API scopes them per-user (`getScopedOnlineDevices`), so a workspace
-  // agent's picker doesn't leak teammates' personal machines. Showing my own
-  // personal device rows lets me pick "run on my Mac" as a per-user override
-  // (LOBE-11689); the choice lands in `users.preference` and never touches
-  // other members' dispatch.
-  const personalDevices = (devices ?? []).filter((d) => d.scope === 'personal');
-  const workspaceDevices = (devices ?? []).filter((d) => d.scope === 'workspace');
-  // Only split into Personal / Workspace sections once a workspace device exists;
-  // otherwise (personal mode / OSS) the list stays flat, exactly as before.
-  const showDeviceGroups = workspaceDevices.length > 0;
+  // The picker splits by whether the caller is inside a workspace agent:
+  //
+  // - **Personal agent** — flat list of the caller's personal-scope devices
+  //   only; there is no workspace context so no group split makes sense.
+  //   Never show `scope: 'workspace'` rows here (they belong to a workspace
+  //   the personal-mode agent has nothing to do with).
+  //
+  // - **Workspace agent** — split into `Private` and `Workspace` groups by
+  //   workspace-scope visibility, and drop `scope: 'personal'` entirely.
+  //   Personal devices are the caller's account-tier machines: they belong
+  //   to a different identity than the workspace agent runs under
+  //   (per-user `sha256(machineUUID + userId)` vs
+  //   `sha256(machineUUID + workspace:<id>)`), so binding one to a workspace
+  //   agent conflates identities. The `local` chip already covers "run on my
+  //   machine" as a per-user override (LOBE-11689) without needing to expose
+  //   the raw personal deviceId.
+  //
+  // Naming — Personal is reserved for the account-tier concept; workspace
+  // groupings say Private/Workspace (私人/工作区) instead.
+  const privateDevices = isWorkspaceAgent
+    ? (devices ?? []).filter((d) => d.scope === 'workspace' && d.visibility === 'private')
+    : [];
+  const workspaceDevices = isWorkspaceAgent
+    ? (devices ?? []).filter((d) => d.scope === 'workspace' && d.visibility !== 'private')
+    : [];
+  const personalOnlyDevices = isWorkspaceAgent
+    ? []
+    : (devices ?? []).filter((d) => d.scope === 'personal');
+  // Workspace agents always render the Private / Workspace group split (even
+  // when one side is empty — the labels tell the user which pool they're
+  // looking at). Personal mode stays flat.
+  const showDeviceGroups = isWorkspaceAgent;
 
   // Empty-state accounting must use the rows the CURRENT agent can actually
   // pick (post scope filtering) — a workspace agent whose members only have
   // personal devices would otherwise render neither devices nor an empty state.
-  const deviceRows = [...personalDevices, ...workspaceDevices];
+  const deviceRows = isWorkspaceAgent
+    ? [...privateDevices, ...workspaceDevices]
+    : [...personalOnlyDevices];
   const hasNoDevices = deviceRows.length === 0;
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
@@ -588,21 +611,25 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId }) => {
         <div className={styles.deviceList}>
           {showDeviceGroups ? (
             <>
-              {personalDevices.length > 0 ? (
+              {privateDevices.length > 0 ? (
                 <>
                   <div className={styles.groupLabel}>
                     {t('heteroAgent.executionTarget.personalGroup')}
                   </div>
-                  {personalDevices.map((d) => renderDeviceRow(d))}
+                  {privateDevices.map((d) => renderDeviceRow(d))}
                 </>
               ) : null}
-              <div className={styles.groupLabel}>
-                {t('heteroAgent.executionTarget.workspaceGroup')}
-              </div>
-              {workspaceDevices.map((d) => renderDeviceRow(d))}
+              {workspaceDevices.length > 0 ? (
+                <>
+                  <div className={styles.groupLabel}>
+                    {t('heteroAgent.executionTarget.workspaceGroup')}
+                  </div>
+                  {workspaceDevices.map((d) => renderDeviceRow(d))}
+                </>
+              ) : null}
             </>
           ) : (
-            personalDevices.map((d) => renderDeviceRow(d))
+            personalOnlyDevices.map((d) => renderDeviceRow(d))
           )}
         </div>
       ) : null}
