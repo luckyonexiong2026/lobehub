@@ -341,18 +341,34 @@ const DeviceManager = memo<DeviceManagerProps>(({ onConnect, scope, visibility }
   // Now gated by AsyncBoundary so a *failed* device fetch renders a failure +
   // Retry instead of this "connect your first device" onboarding (which falsely
   // told the user they own no devices — ux Read §1.1 error-as-empty trap).
+  // Workspace scope shows two pools behind tabs — the shared hero copy ("every
+  // member can run agents on it") is wrong for the Private tab, which holds the
+  // caller's own enrollments that other members never see.
+  const isPrivatePool = isWorkspace && visibility === 'private';
   const emptyState = (
     <Flexbox gap={32}>
       <Flexbox className={styles.emptyCard}>
         <Flexbox align={'center'} className={styles.emptyHero} gap={12}>
           <span className={styles.heroIcon}>
-            <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={28} />
+            <Icon icon={isWorkspace && !isPrivatePool ? ServerIcon : MonitorDownIcon} size={28} />
           </span>
           <Text fontSize={18} weight={600}>
-            {t(isWorkspace ? 'workspaceSetting.devices.heroTitle' : 'devices.empty.title')}
+            {t(
+              isWorkspace
+                ? isPrivatePool
+                  ? 'workspaceSetting.devices.heroTitlePrivate'
+                  : 'workspaceSetting.devices.heroTitle'
+                : 'devices.empty.title',
+            )}
           </Text>
           <Text style={{ maxWidth: 440 }} type={'secondary'}>
-            {t(isWorkspace ? 'workspaceSetting.devices.heroDesc' : 'devices.empty.desc')}
+            {t(
+              isWorkspace
+                ? isPrivatePool
+                  ? 'workspaceSetting.devices.heroDescPrivate'
+                  : 'workspaceSetting.devices.heroDesc'
+                : 'devices.empty.desc',
+            )}
           </Text>
         </Flexbox>
 

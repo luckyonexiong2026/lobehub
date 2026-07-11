@@ -1,7 +1,7 @@
 'use client';
 
 import type { DeviceVisibility } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
+import { Flexbox, Icon } from '@lobehub/ui';
 import { Tabs } from '@lobehub/ui/base-ui';
 import { LockIcon, UsersIcon } from 'lucide-react';
 import { memo, useState } from 'react';
@@ -26,30 +26,34 @@ const WorkspaceDevicesSetting = memo(() => {
     <>
       <SettingHeader title={t('tab.devices')} />
 
-      <Tabs
-        activeKey={visibility}
-        style={{ marginBlockEnd: 16 }}
-        items={[
-          {
-            icon: <Icon icon={UsersIcon} />,
-            key: 'public',
-            label: t('devices.visibilityTabs.workspace'),
-          },
-          {
-            icon: <Icon icon={LockIcon} />,
-            key: 'private',
-            label: t('devices.visibilityTabs.private'),
-          },
-        ]}
-        onChange={(key) => setVisibility(key as DeviceVisibility)}
-      />
+      {/* Tabs and the device list form one unit: group them so the settings
+          Container's 36px section gap applies once, instead of stacking
+          between the tabs and the list they control. */}
+      <Flexbox gap={16}>
+        <Tabs
+          activeKey={visibility}
+          items={[
+            {
+              icon: <Icon icon={UsersIcon} />,
+              key: 'public',
+              label: t('devices.visibilityTabs.workspace'),
+            },
+            {
+              icon: <Icon icon={LockIcon} />,
+              key: 'private',
+              label: t('devices.visibilityTabs.private'),
+            },
+          ]}
+          onChange={(key) => setVisibility(key as DeviceVisibility)}
+        />
 
-      <DeviceManager
-        key={visibility}
-        scope={'workspace'}
-        visibility={visibility}
-        onConnect={() => setOpen(true)}
-      />
+        <DeviceManager
+          key={visibility}
+          scope={'workspace'}
+          visibility={visibility}
+          onConnect={() => setOpen(true)}
+        />
+      </Flexbox>
 
       <DeviceConnectModal
         open={open}
